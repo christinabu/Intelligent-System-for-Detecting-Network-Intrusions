@@ -112,26 +112,49 @@ python src/client.py
 
 In the **latest 10-record summary version**, the client automatically chooses ten **different random test records** and sends their features one at a time. No index entry is required.
 
-Illustrative output (the indices and attack count vary):
+Example from the latest demonstrated 10-record client (IDs and results change on each run):
 
 ```text
-========== NETWORK INTRUSION DETECTION ==========
+================NETWORK INTRUSION DETECTION SYSTEM================
 
 Sending 10 records from test dataset to IDS server...
 
-Records Selected: 5832, 14208, 8451, 321, 7654, 1023, 5678, 8901, 4321, 9876
-
------------------------------------------------
-10 records sent to server, 4 attacks detected.
+Records Selected: 7302, 7553, 888, 9067, 21168, 9752, 2463, 19028, 14721, 14731
 
 FINAL DETECTION: ATTACK SPOTTED
-WARNING: Suspicious network activity detected!
-===============================================
+WARNING: Suspicious network activity detected on record IDs:
+7302, 888
+
+----------------------------------------
+CLASSIFICATION RESULTS
+----------------------------------------
+ID       Actual     Predicted
+----------------------------------------
+7302     Attack     Attack
+7553     Normal     Normal
+888      Attack     Attack
+9067     Attack     Normal
+21168    Normal     Normal
+9752     Attack     Normal
+2463     Normal     Normal
+19028    Attack     Normal
+14721    Normal     Normal
+14731    Normal     Normal
+
+----------------------------------------
+PREDICTION SUMMARY
+----------------------------------------
+Records successfully classified: 10
+Correct predictions:           7
+Incorrect predictions:         3
+Attack Detected:               2
+Actual Attack:                 5
+========================================
 ```
 
-This count represents the **model's predicted attacks**, not necessarily the number of truly malicious records. The script excludes `label` and `attack_type` from the features it sends to the server. If some classifications fail, it reports how many succeeded instead of claiming all ten were processed.
+The **Actual** column comes from `Test.csv` and is used only by the client for verification. The **Predicted** column comes from the server's trained Decision Tree. Here the model predicted two attacks, but five records were actually attacks, so three attacks were missed. The ten selected IDs and the counts will vary on subsequent runs because selection is random.
 
-If you still use the **older interactive** `src/client.py`, it asks for a test-record index and lets you enter `q` to quit; replace it with the newer client to get the automatic summary output above.
+If your `src/client.py` still prints the older one-line summary or asks for an index, it is not the updated classification-table version shown above. The latest demonstration output requires the version with per-record Actual/Predicted columns and a prediction summary.
 
 ### Stop the server
 
