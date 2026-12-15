@@ -1,142 +1,102 @@
-
-# Socket-based IDS client with multiple-record testing
-# and cumulative prediction statistics
-
 import socket
 import json
+import random
 import pandas as pd
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_PATH = BASE_DIR / "datasets" / "Test.csv"
 
-test_df = pd.read_csv(DATA_PATH)
-
 HOST = "127.0.0.1"
 PORT = 5000
 
-# Prediction summary counters
-total_tests = 0
-correct_predictions = 0
-false_negatives = 0
-false_positives = 0
+test_df = pd.read_csv(DATA_PATH)
+random_indices = random.sample(range(len(test_df)), 10)
 
-print("\n========== IDS CLIENT STARTED ==========")
-print("Available records:", len(test_df))
-print("Enter a record index to test.")
-print("Enter 'q' to quit and display the final summary.")
+attack_count = 0
+attack_indices = []
+successful_count = 0
+correct_count = 0
+actual_attack_count = 0
+classification_results = []
 
-while True:
-    user_input = input(
-        f"\nEnter test record index (0-{len(test_df) - 1}) or q: "
-    ).strip()
+print("\n\n===============NETWORK INTRUSION DETECTION SYSTEM===================")
+print("\nSending 10 records from test dataset to IDS server...\n")
+print("Records Selected:", ", ".join(str(index) for index in random_indices))
 
-    if user_input.lower() == "q":
-        break
-
-    try:
-        row_index = int(user_input)
-        if not 0 <= row_index < len(test_df):
-            print("ERROR: Record index is out of range.")
-            continue
-    except ValueError:
-        print("ERROR: Enter a valid index or q.")
-        continue
-
+for row_index in random_indices:
     record = test_df.iloc[row_index]
-
-    # Do not send the actual labels to the IDS server
+    actual = int(record["label"])
+    if actual == 1:
+        actual_attack_count += 1
+    actual_text = "Attack" if actual == 1 else "Normal"
     traffic_data = record.drop(["label", "attack_type"]).to_dict()
 
-    actual_label = int(record["label"])
-    actual_type = record["attack_type"]
-
     try:
-        # Create a new socket connection for each record
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
             client.settimeout(10)
             client.connect((HOST, PORT))
-
-            client.sendall(
-                (json.dumps(traffic_data) + "\n").encode("utf-8")
-            )
+            client.sendall((json.dumps(traffic_data) + "\n").encode("utf-8"))
 
             response = b""
-
             while b"\n" not in response:
                 chunk = client.recv(4096)
-
                 if not chunk:
                     break
-
                 response += chunk
 
         if b"\n" not in response:
-            print("ERROR: No complete response from the server.")
-            continue
+            raise ConnectionError("Incomplete response from IDS server")
 
         result = json.loads(response.split(b"\n", 1)[0].decode("utf-8"))
+        if "error" in result:
+            raise ValueError(result["error"])
 
-    except (OSError, ValueError) as error:
-        print("ERROR: Communication failed:", error)
-        continue
+        prediction = int(result["prediction"])
+        if prediction not in (0, 1):
+            raise ValueError("Invalid prediction received")
 
-    print("\n========== IDS CLASSIFICATION RESULT ==========")
+        successful_count += 1
+        predicted_text = "Attack" if prediction == 1 else "Normal"
 
-    if "error" in result:
-        print("Server error:", result["error"])
-        continue
+        if prediction == actual:
+            correct_count += 1
 
-    try:
-        predicted_label = int(result["prediction"])
-        if predicted_label not in (0, 1):
-            raise ValueError("Unexpected prediction label")
-    except (KeyError, TypeError, ValueError) as error:
-        print("ERROR: Invalid prediction response:", error)
-        continue
+        if prediction == 1:
+            attack_count += 1
+            attack_indices.append(row_index)
 
-    predicted_result = "Attack" if predicted_label == 1 else "Normal"
+        classification_results.append((row_index, actual_text, predicted_text))
 
-    print("Record index:", row_index)
-    print("Predicted result:", predicted_result)
-    print("Actual label:", actual_label)
-    print("Actual type:", actual_type)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        classification_results.append((row_index, "ERROR", actual_text))
+        print(f"Unable to classify record {row_index}: {error}")
 
-    # Only count successful classifications
-    total_tests += 1
-
-    if predicted_label == actual_label:
-        correct_predictions += 1
-        print("\nSTATUS: CORRECT PREDICTION")
-
-    elif actual_label == 1 and predicted_label == 0:
-        false_negatives += 1
-        print("\nSTATUS: ATTACK MISSED - FALSE NEGATIVE")
-
-    elif actual_label == 0 and predicted_label == 1:
-        false_positives += 1
-        print("\nSTATUS: FALSE ALARM - FALSE POSITIVE")
-
-    print("\n========== PREDICTION SUMMARY ==========")
-    print("Total records tested:", total_tests)
-    print("Correct predictions:", correct_predictions)
-    print("False negatives:", false_negatives)
-    print("False positives:", false_positives)
-
-    accuracy = (correct_predictions / total_tests) * 100
-    print(f"Session accuracy: {accuracy:.2f}%")
-    print("========================================")
-
-print("\n========== FINAL IDS SUMMARY ==========")
-print("Total records tested:", total_tests)
-print("Correct predictions:", correct_predictions)
-print("False negatives:", false_negatives)
-print("False positives:", false_positives)
-
-if total_tests > 0:
-    accuracy = (correct_predictions / total_tests) * 100
-    print(f"Final session accuracy: {accuracy:.2f}%")
+if attack_count > 0:
+    print("\nFINAL DETECTION: ATTACK SPOTTED")
+    print("WARNING: Suspicious network activity detected on record IDs:")
+    print(", ".join(map(str, attack_indices)))
+elif successful_count == 10:
+    print("\nFINAL DETECTION: NORMAL")
+    print("STATUS: Normal network activity detected.")
 else:
-    print("No records were successfully classified.")
+    print("\nFINAL DETECTION: INCOMPLETE")
+    print("STATUS: No attacks detected in successful classifications; some records failed.")
 
-print("=======================================")
+print("\n------------------------------------")
+print("CLASSIFICATION RESULTS")
+print("--------------------------------------")
+print(f"{'ID':<10} {'Actual':<13} {'Predicted'}")
+print("--------------------------------------")
+for row_index, actual_text, predicted_text in classification_results:
+    print(f"{row_index:<10} {actual_text:<13} {predicted_text}")
+
+print("\n------------------------------------")
+print("PREDICTION SUMMARY")
+print("---------------------------------------")
+print(f"Records successfully classified: {successful_count}")
+print(f"Correct predictions:           {correct_count}")
+print(f"Incorrect predictions:         {successful_count - correct_count}")
+print(f"Attack Detected:               {attack_count}")
+print(f"Actual Attack:                 {actual_attack_count}")
+print("\n=====================================================================")
